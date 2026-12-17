@@ -1,0 +1,1820 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>音程メーター</title>
+<style>
+  *{box-sizing:border-box}
+  :root{
+    --bg:#08080d; --panel:#12121a; --panel2:#191925; --line:#2a2a3a;
+    --text:#f5f5fa; --sub:#a7a7bb; --dim:#6f6f86;
+    --cyan:#35d3f4; --blue:#5b8cff; --violet:#a55eea; --pink:#f06292; --orange:#ff8a5c;
+    --grad:linear-gradient(90deg,#2fd4f2 0%,#4f8cff 28%,#9b5de5 52%,#e85d9e 76%,#ff8a5c 100%);
+  }
+  html{background:var(--bg)}
+  body{
+    margin:0;color:var(--text);background:
+      radial-gradient(900px 420px at 50% -120px,rgba(155,93,229,.20),transparent 65%),
+      radial-gradient(700px 380px at 90% 30%,rgba(47,212,242,.08),transparent 60%),
+      var(--bg);
+    font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+    -webkit-tap-highlight-color:transparent;
+  }
+  main{max-width:880px;margin:0 auto;padding:18px 16px 40px}
+  button{font:inherit;cursor:pointer;min-height:44px}
+  button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+
+  /* ---------- main meter ---------- */
+  .meter{
+    background:rgba(10,10,16,.92);border:1px solid var(--line);border-radius:22px;
+    padding:26px 22px 18px;box-shadow:0 18px 50px rgba(0,0,0,.5);
+  }
+  .readout{display:flex;align-items:baseline;justify-content:center;gap:14px;flex-wrap:wrap;text-align:center;min-height:64px}
+  .hz{font-size:clamp(38px,9vw,58px);font-weight:800;letter-spacing:.01em;font-variant-numeric:tabular-nums;line-height:1}
+  .hz small{font-size:.42em;font-weight:700;color:var(--sub);margin-left:2px}
+  .dot-sep{color:var(--dim);font-size:28px}
+  .note{font-size:clamp(34px,8vw,50px);font-weight:800;line-height:1}
+  .note .oct{color:var(--sub);font-size:.55em;font-weight:700;margin-left:6px}
+  .idle .hz,.idle .note{color:#3d3d52}
+  .subrow{display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;min-height:32px}
+  .zone-badge{
+    padding:5px 16px;border-radius:999px;font-weight:800;font-size:15px;color:#0b0b12;background:#3d3d52;
+    transition:background .15s;
+  }
+  .zone-badge.jigoe{background:var(--cyan)} .zone-badge.mix{background:#c39bf5} .zone-badge.ura{background:var(--orange)}
+  .cents{color:var(--sub);font-size:14px;font-variant-numeric:tabular-nums;min-width:118px;text-align:left}
+  .cents b{color:var(--text)}
+
+  .bar-wrap{margin-top:26px;position:relative}
+  .zone-labels{position:relative;height:24px;font-weight:800;font-size:16px}
+  .zone-labels span{position:absolute;transform:translateX(-50%);white-space:nowrap;color:#d9d9e8}
+  .bar{position:relative;height:16px;border-radius:999px;background:var(--grad);margin-top:2px}
+  .bar .threshold{position:absolute;top:-4px;width:2px;height:24px;background:rgba(255,255,255,.75);border-radius:2px;transform:translateX(-1px)}
+  .pointer{
+    position:absolute;top:50%;left:50%;width:26px;height:26px;border-radius:50%;
+    background:#ffd9e2;border:3px solid #fff;transform:translate(-50%,-50%);
+    box-shadow:0 0 0 5px rgba(240,98,146,.35),0 0 22px rgba(240,98,146,.85);
+    opacity:0;transition:opacity .15s;pointer-events:none;z-index:2;
+  }
+  .pointer.on{opacity:1}
+  .pointer::after{content:"";position:absolute;left:50%;top:26px;width:2px;height:12px;background:#fff;transform:translateX(-50%);opacity:.85}
+  .ticks{position:relative;height:22px;margin-top:14px;color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+  .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+  .ticks span::before{content:"";position:absolute;left:50%;top:-9px;width:1px;height:6px;background:var(--dim)}
+  .ticks span:first-child{transform:none}
+  .ticks span:first-child::before{left:0}
+  .ticks span:last-child{transform:translateX(-100%)}
+  .ticks span:last-child::before{left:100%}
+  .minmax{display:flex;justify-content:space-between;gap:12px;margin-top:2px;font-size:14px;color:var(--sub);flex-wrap:wrap}
+  .minmax b{color:var(--text)}
+  .disclaimer{text-align:center;color:var(--dim);font-size:12px;margin:10px 0 0}
+
+  /* ---------- controls ---------- */
+  .controls{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+  .btn-start{
+    flex:1 1 220px;border:0;border-radius:16px;padding:16px 20px;font-size:19px;font-weight:800;color:#fff;
+    background:linear-gradient(90deg,#2f9df2,#9b5de5 60%,#e85d9e);box-shadow:0 10px 28px rgba(155,93,229,.35);
+  }
+  .btn-start.recording{background:linear-gradient(90deg,#e85d5d,#e85d9e)}
+  .btn-sub{
+    flex:0 1 auto;border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:16px;padding:14px 18px;font-weight:700;font-size:16px;
+  }
+  .btn-sub[aria-pressed="true"]{border-color:var(--violet);color:#d9bfff}
+  .status{margin:12px 2px 0;color:var(--sub);font-size:14px;line-height:1.6}
+  .status.error{color:#ff9db1}
+
+  /* ---------- panels ---------- */
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;margin-top:16px}
+  .panel h2{margin:0 0 4px;font-size:17px}
+  .panel .hint{margin:0 0 14px;color:var(--sub);font-size:13px;line-height:1.6}
+  canvas#trace{width:100%;height:190px;display:block;border-radius:12px;background:#0b0b13}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center}
+  .stat .k{color:var(--dim);font-size:12px;font-weight:700}
+  .stat .v{font-size:20px;font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
+  .stat .v small{font-size:12px;color:var(--sub);font-weight:700}
+  .volbar{height:8px;border-radius:99px;background:#26263a;overflow:hidden;margin-top:8px}
+  .volbar i{display:block;height:100%;width:0%;background:var(--grad);border-radius:99px}
+
+  /* piano */
+  .piano-row{display:flex;align-items:stretch;gap:10px;margin-top:10px}
+  .piano-row:first-child{margin-top:0}
+  .piano-row .oct-label{flex:0 0 44px;display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--sub);font-size:14px}
+  .piano{position:relative;display:flex;flex:1;height:92px;border-radius:12px;overflow:hidden;border:1px solid var(--line);user-select:none}
+  .wkey{flex:1;background:linear-gradient(#fff,#e8e8f0);border-right:1px solid #c9c9d8;position:relative;padding:0;min-height:0}
+  .wkey:last-child{border-right:0}
+  .wkey span{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);font-size:10px;color:#8a8aa0;font-weight:700;pointer-events:none}
+  .wkey.active{background:linear-gradient(#bdeffb,#7fd8f7)}
+  .bkey{
+    position:absolute;top:0;height:62%;background:linear-gradient(#3a3a4c,#101018);border:1px solid #000;
+    border-radius:0 0 5px 5px;z-index:2;padding:0;min-height:0;transform:translateX(-50%);
+  }
+  .bkey.active{background:linear-gradient(#c39bf5,#9b5de5)}
+
+  /* lesson */
+  .lesson-lead{font-size:15px;line-height:1.8;color:#e6e6f2;margin:0 0 6px}
+  .lesson-lead b{color:#d9bfff}
+  .steps{margin:14px 0 0;padding:0;list-style:none;counter-reset:step}
+  .steps>li{border-top:1px solid var(--line);padding:16px 0 4px}
+  .steps>li:first-child{border-top:0;padding-top:6px}
+  .step-head{display:flex;gap:12px;align-items:flex-start}
+  .step-num{
+    counter-increment:step;flex:0 0 34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-size:15px;color:#0b0b12;background:var(--grad);margin-top:2px;
+  }
+  .step-num::before{content:counter(step)}
+  .step-body{flex:1;min-width:0}
+  .step-body h3{margin:2px 0 6px;font-size:16px}
+  .step-body p{margin:0 0 8px;color:var(--sub);font-size:14px;line-height:1.75}
+  .step-body p b{color:var(--text)}
+  .step-body ul{margin:0 0 10px;padding-left:20px;color:var(--sub);font-size:14px;line-height:1.75}
+  .step-body ul b{color:var(--text)}
+  .goal{display:inline-block;background:#1d1830;border:1px solid #3a2d5e;color:#d9bfff;border-radius:10px;padding:6px 12px;font-size:13px;font-weight:700;margin-bottom:12px;line-height:1.6}
+  .exercise{
+    background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:14px;margin:4px 0 14px;
+  }
+  .exercise .ex-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .exercise .ex-name{font-weight:800;font-size:15px}
+  .exercise .ex-desc{color:var(--sub);font-size:13px;line-height:1.7;margin:8px 0 0}
+  .btn-guide{
+    margin-left:auto;border:0;border-radius:12px;padding:11px 18px;font-weight:800;font-size:15px;color:#fff;
+    background:linear-gradient(90deg,#2f9df2,#9b5de5);
+  }
+  .btn-guide.playing{background:linear-gradient(90deg,#e85d5d,#e85d9e)}
+  .ex-target{display:flex;align-items:center;gap:12px;margin-top:12px;min-height:40px;flex-wrap:wrap}
+  .ex-target .t-note{font-size:26px;font-weight:800;min-width:110px;font-variant-numeric:tabular-nums}
+  .ex-target .t-note small{font-size:13px;color:var(--sub);font-weight:700;margin-left:6px}
+  .ex-feedback{font-size:14px;font-weight:800;color:var(--dim)}
+  .ex-feedback.hit{color:#5eead4}
+  .ex-feedback.near{color:#fbbf24}
+  .warn-box{background:#241a12;border:1px solid #4a3421;border-radius:14px;padding:14px 16px;margin-top:16px}
+  .warn-box h3{margin:0 0 6px;font-size:15px;color:#ffb37a}
+  .warn-box ul{margin:0;padding-left:20px;color:#e8d5c4;font-size:14px;line-height:1.8}
+  .routine{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}
+  .routine .r{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+  .routine .r .rt{font-weight:800;font-size:14px}
+  .routine .r .rd{color:var(--sub);font-size:13px;line-height:1.7;margin-top:4px}
+  .routine .r .rm{color:#d9bfff;font-weight:800;font-size:13px}
+  @media (max-width:560px){
+    .routine{grid-template-columns:1fr}
+    .btn-guide{margin-left:0;width:100%}
+    .step-num{flex-basis:30px;height:30px}
+  }
+
+
+  /* ---------- game: level / missions / record ---------- */
+  [hidden]{display:none!important}
+  .level-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  .lv-badge{
+    flex:0 0 auto;width:76px;height:76px;border-radius:50%;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;background:var(--panel2);border:2px solid var(--violet);
+    box-shadow:0 0 0 5px rgba(165,94,234,.15);
+  }
+  .lv-badge .lv-k{font-size:11px;font-weight:800;color:var(--sub);letter-spacing:.12em}
+  .lv-badge .lv-n{font-size:32px;font-weight:800;line-height:1}
+  .level-main{flex:1;min-width:200px}
+  .lv-title{font-size:20px;font-weight:800}
+  .lv-sub{color:var(--sub);font-size:13px;margin-top:2px;line-height:1.6}
+  .xpbar{height:14px;border-radius:99px;background:#26263a;overflow:hidden;margin-top:10px}
+  .xpbar i{display:block;height:100%;width:0%;background:var(--grad);border-radius:99px;transition:width .4s ease}
+  .xp-text{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--sub);font-size:13px;margin-top:6px;font-variant-numeric:tabular-nums}
+  .xp-text b{color:var(--text)}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .chip{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:700;color:var(--sub)}
+  .chip b{color:var(--text);font-variant-numeric:tabular-nums}
+
+  .mission-box{background:var(--panel2);border:1px solid #3a2d5e;border-radius:16px;padding:16px;margin-top:18px}
+  .mission-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .mission-top h3{margin:0;font-size:16px}
+  .reward{margin-left:auto;background:#1d1830;border:1px solid #3a2d5e;color:#d9bfff;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:800}
+  .mission-body{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:12px}
+  .mission-target{font-size:44px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+  .mission-target small{font-size:14px;color:var(--sub);font-weight:700;margin-left:8px}
+  .mission-zone{color:#d9bfff;font-weight:800;font-size:13px;margin-top:6px}
+  .mission-right{flex:1;min-width:220px}
+  .mission-status{font-size:15px;font-weight:800;min-height:24px}
+  .mission-status.hit{color:#5eead4}
+  .mission-status.near{color:#fbbf24}
+  .holdbar{height:12px;border-radius:99px;background:#26263a;overflow:hidden;margin-top:8px}
+  .holdbar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#2fd4f2,#5eead4);border-radius:99px;transition:width .12s linear}
+  .hold-label{color:var(--dim);font-size:12px;margin-top:5px}
+  .mission-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .btn-mission{border:0;border-radius:12px;padding:11px 18px;font-weight:800;font-size:15px;color:#fff;background:linear-gradient(90deg,#2f9df2,#9b5de5)}
+  .btn-mission-next{background:linear-gradient(90deg,#0d9488,#5eead4);color:#04211d}
+  .btn-ghost{border:1px solid var(--line);background:transparent;color:var(--text);border-radius:12px;padding:11px 16px;font-weight:700;font-size:15px}
+  .diff-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+  .diff-row .diff-label{color:var(--sub);font-size:13px;font-weight:700}
+  .diff-row button{border:1px solid var(--line);background:var(--panel);color:var(--sub);border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px;min-height:40px}
+  .diff-row button[aria-pressed="true"]{background:#2c2145;border-color:var(--violet);color:#e2ccff}
+
+  .sub-h{margin:20px 0 4px;font-size:16px}
+  .daily-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+  .daily{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:13px 14px}
+  .daily.done{border-color:#14532d;background:#12241a}
+  .daily .d-top{display:flex;gap:8px;align-items:flex-start}
+  .daily .d-name{font-weight:800;font-size:14px;line-height:1.5;flex:1}
+  .daily .d-reward{color:#d9bfff;font-weight:800;font-size:12px;white-space:nowrap}
+  .daily.done .d-reward{color:#5eead4}
+  .daily .d-bar{height:8px;border-radius:99px;background:#26263a;overflow:hidden;margin-top:10px}
+  .daily .d-bar i{display:block;height:100%;background:var(--grad);border-radius:99px}
+  .daily .d-prog{color:var(--sub);font-size:12px;margin-top:6px;font-variant-numeric:tabular-nums}
+  details.ach{margin-top:18px}
+  details.ach summary{cursor:pointer;font-weight:800;font-size:15px;padding:8px 0;min-height:44px;display:flex;align-items:center}
+  .ach-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:6px}
+  .ach-item{display:flex;gap:9px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;font-weight:700;color:var(--dim)}
+  .ach-item .mark{flex:0 0 24px;height:24px;border-radius:50%;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--dim)}
+  .ach-item.got{color:var(--text);border-color:#14532d}
+  .ach-item.got .mark{background:#14532d;border-color:#14532d;color:#5eead4}
+
+  /* lesson toggle */
+  .panel-head{display:flex;align-items:center;gap:12px}
+  .panel-head h2{flex:1;margin:0}
+  .btn-toggle{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:999px;padding:9px 18px;font-weight:800;font-size:14px;white-space:nowrap}
+  .btn-toggle .chev{display:inline-block;margin-left:6px;transition:transform .2s}
+  .btn-toggle[aria-expanded="false"] .chev{transform:rotate(-90deg)}
+
+  /* record */
+  .rec-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .week-chart{display:flex;align-items:flex-end;gap:8px;height:150px;margin-top:16px;padding:0 2px}
+  .week-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:6px;min-width:0}
+  .week-col .w-val{font-size:11px;color:var(--sub);font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .week-col .w-bar{width:100%;max-width:44px;border-radius:8px 8px 3px 3px;background:var(--grad);min-height:3px}
+  .week-col.today .w-bar{box-shadow:0 0 0 2px rgba(255,255,255,.55)}
+  .week-col .w-day{font-size:11px;color:var(--dim);font-weight:700;white-space:nowrap}
+  .heat{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:12px;max-width:420px}
+  .heat i{aspect-ratio:1;border-radius:5px;background:#1c1c2a;display:block}
+  .heat i.h1{background:#134e4a}.heat i.h2{background:#0f766e}.heat i.h3{background:#14b8a6}.heat i.h4{background:#5eead4}
+  .heat-legend{display:flex;gap:6px;align-items:center;color:var(--dim);font-size:12px;margin-top:8px}
+  .heat-legend i{width:14px;height:14px;border-radius:4px;background:#1c1c2a;display:block}
+  .heat-legend i.h1{background:#134e4a}.heat-legend i.h2{background:#0f766e}.heat-legend i.h3{background:#14b8a6}.heat-legend i.h4{background:#5eead4}
+  .rec-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+  .btn-danger{border:1px solid #5e2d3a;background:transparent;color:#ff9db1;border-radius:12px;padding:11px 16px;font-weight:700;font-size:15px}
+  .btn-danger.armed{background:#5e1f2d;color:#fff}
+  .storage-note{color:var(--dim);font-size:12px;line-height:1.7;margin:12px 0 0}
+
+  .toast{
+    position:fixed;left:50%;bottom:calc(18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    transform:translate(-50%,16px);background:#1d1830;border:1px solid var(--violet);color:#f0e6ff;
+    border-radius:14px;padding:13px 20px;font-weight:800;font-size:15px;opacity:0;pointer-events:none;
+    transition:opacity .25s,transform .25s;z-index:50;max-width:calc(100vw - 32px);text-align:center;
+    box-shadow:0 14px 40px rgba(0,0,0,.55);
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .toast.levelup{background:linear-gradient(90deg,#2f9df2,#9b5de5 60%,#e85d9e);border-color:transparent;color:#fff;font-size:17px}
+  @media (max-width:560px){
+    .daily-grid{grid-template-columns:1fr}
+    .rec-stats{grid-template-columns:repeat(2,1fr)}
+    .mission-target{font-size:36px}
+    .lv-badge{width:64px;height:64px}
+    .lv-badge .lv-n{font-size:26px}
+    .reward{margin-left:0}
+  }
+
+  /* settings */
+  .presets{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .presets button{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:999px;padding:9px 18px;font-weight:700}
+  .presets button[aria-pressed="true"]{background:#2c2145;border-color:var(--violet);color:#e2ccff}
+  .slider-row{display:grid;grid-template-columns:150px 1fr 92px;align-items:center;gap:12px;padding:9px 0}
+  .slider-row label{font-weight:700;font-size:15px}
+  .slider-row output{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;accent-color:#9b5de5;height:36px;margin:0}
+  .reset-row{display:flex;justify-content:flex-end;margin-top:8px}
+  .btn-small{border:1px solid var(--line);background:transparent;color:var(--sub);border-radius:10px;padding:8px 14px;font-weight:700}
+
+  @media (max-width:560px){
+    main{padding:12px 10px 32px}
+    .meter{padding:20px 14px 14px;border-radius:18px}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .slider-row{grid-template-columns:118px 1fr 80px;gap:8px}
+    .piano{height:80px}
+    .cents{min-width:0}
+    .btn-start{font-size:16px;padding:14px 8px;white-space:nowrap}
+    .btn-sub{font-size:15px;padding:14px 12px;white-space:nowrap}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+  <!-- メインメーター -->
+  <section class="meter idle" id="meter" aria-label="音程メーター">
+    <div class="readout">
+      <div class="hz"><span id="hzVal">---.-</span><small>Hz</small></div>
+      <div class="dot-sep">·</div>
+      <div class="note"><span id="noteVal">--</span><span class="oct" id="octVal"></span></div>
+    </div>
+    <div class="subrow">
+      <span class="zone-badge" id="zoneBadge">待機中</span>
+      <span class="cents" id="centsVal"></span>
+    </div>
+
+    <div class="bar-wrap">
+      <div class="zone-labels">
+        <span id="lblJigoe">地声</span>
+        <span id="lblMix">ミックス</span>
+        <span id="lblUra">裏声</span>
+      </div>
+      <div class="bar" id="bar">
+        <div class="threshold" id="thMix"></div>
+        <div class="threshold" id="thUra"></div>
+        <div class="pointer" id="pointer"></div>
+      </div>
+      <div class="ticks" id="ticks"></div>
+      <div class="minmax">
+        <span>最低音 <b id="minVal">--</b></span>
+        <span>最高音 <b id="maxVal">--</b></span>
+      </div>
+      <p class="disclaimer">表示は音の高さに基づく目安です。発声や音域には個人差があります</p>
+    </div>
+  </section>
+
+  <div class="controls">
+    <button class="btn-start" id="btnMic">🎤 マイクで計測スタート</button>
+    <button class="btn-sub" id="btnDemo" aria-pressed="false">デモ再生</button>
+  </div>
+  <p class="status" id="status">マイクを許可して声を出すと、周波数（Hz）と音名がリアルタイムで表示されます。録音・送信はしません。マイクが使えない環境では「デモ再生」で動きを確認できます。</p>
+
+
+  <!-- レベル＆ミッション -->
+  <section class="panel" id="gamePanel">
+    <div class="level-head">
+      <div class="lv-badge"><span class="lv-k">LEVEL</span><span class="lv-n" id="lvNum">1</span></div>
+      <div class="level-main">
+        <div class="lv-title" id="lvTitle">声出し見習い</div>
+        <div class="lv-sub">声を出している間XPがたまります。ミックスゾーンで出すとボーナス。ミッションやガイド練習をクリアすると大きく上がります。</div>
+        <div class="xpbar" role="progressbar" aria-label="次のレベルまでのXP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="xpBar"><i id="xpFill"></i></div>
+        <div class="xp-text"><span>累計 <b id="xpTotal">0 XP</b></span><span id="xpNext">次のレベルまであと 100 XP</span></div>
+      </div>
+    </div>
+    <div class="chips">
+      <span class="chip">連続 <b id="chipStreak">0日</b></span>
+      <span class="chip">今日の練習 <b id="chipToday">0秒</b></span>
+      <span class="chip">ミッションクリア <b id="chipMissions">0回</b></span>
+      <span class="chip">ガイド練習 <b id="chipExercises">0回</b></span>
+    </div>
+
+    <div class="mission-box">
+      <div class="mission-top">
+        <h3>狙った音を出そう</h3>
+        <span class="reward" id="missionReward">クリアで +30 XP</span>
+      </div>
+      <div class="mission-body">
+        <div>
+          <div class="mission-target"><span id="missionNote">--</span><small id="missionHz"></small></div>
+          <div class="mission-zone" id="missionZone"></div>
+        </div>
+        <div class="mission-right">
+          <div class="mission-status" id="missionStatus">マイク計測を始めると判定が始まります</div>
+          <div class="holdbar" role="progressbar" aria-label="目標の音のキープ進捗" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="holdBar"><i id="holdFill"></i></div>
+          <div class="hold-label" id="holdLabel">目標の音をキープするとバーがたまります</div>
+        </div>
+      </div>
+      <div class="diff-row" role="group" aria-label="ミッションの難しさ">
+        <span class="diff-label">難しさ</span>
+        <button type="button" data-diff="easy" aria-pressed="false">やさしい</button>
+        <button type="button" data-diff="normal" aria-pressed="true">ふつう</button>
+        <button type="button" data-diff="hard" aria-pressed="false">むずかしい</button>
+      </div>
+      <div class="mission-btns">
+        <button class="btn-mission" id="btnMissionGuide" type="button">ガイド音を聞く</button>
+        <button class="btn-ghost" id="btnMissionNew" type="button">別のお題にする</button>
+        <button class="btn-mission btn-mission-next" id="btnMissionNext" type="button" hidden>次のお題へ</button>
+      </div>
+      <p class="storage-note">ガイド音はイヤホンで聞くのがおすすめです（スピーカーだとマイクが拾ってしまいます）。デモ再生中はXP・ミッション判定・記録の対象になりません。</p>
+    </div>
+
+    <h3 class="sub-h">今日のミッション</h3>
+    <p class="hint" style="margin-bottom:0">毎日3つ、日付で入れ替わります。達成すると自動でXPが入ります。</p>
+    <div class="daily-grid" id="dailyGrid"></div>
+
+    <details class="ach">
+      <summary>実績（<span id="achCount">0</span> / <span id="achTotal">0</span>）</summary>
+      <div class="ach-grid" id="achGrid"></div>
+    </details>
+  </section>
+
+  <!-- 推移グラフ -->
+  <section class="panel">
+    <h2>音程の推移</h2>
+    <p class="hint">直近8秒のピッチの動きです。帯の色は地声／ミックス／裏声の目安ゾーン。換声点でガクッと落ちたり跳ねたりしていないか確認できます。</p>
+    <canvas id="trace" width="1200" height="380" aria-label="音程の推移グラフ"></canvas>
+    <div class="stats">
+      <div class="stat"><div class="k">現在</div><div class="v" id="stNow">--</div></div>
+      <div class="stat"><div class="k">最低音</div><div class="v" id="stMin">--</div></div>
+      <div class="stat"><div class="k">最高音</div><div class="v" id="stMax">--</div></div>
+      <div class="stat"><div class="k">音量</div><div class="v" id="stVol">-- <small>dB</small></div><div class="volbar"><i id="volFill"></i></div></div>
+    </div>
+    <div class="reset-row"><button class="btn-small" id="btnReset">最低・最高音をリセット</button></div>
+  </section>
+
+  <!-- ピアノ -->
+  <section class="panel">
+    <h2>基準音ピアノ</h2>
+    <p class="hint">鍵盤をタップすると基準音が鳴ります。鳴らした音に声を合わせて、メーターが同じ音名になるか確かめてみてください。今出ている声の音も光ります。</p>
+    <div id="piano" role="group" aria-label="基準音ピアノ"></div>
+  </section>
+
+  <!-- ミックスボイス講座 -->
+  <section class="panel" id="lesson">
+    <div class="panel-head">
+      <h2>ミックスボイス講座</h2>
+      <button class="btn-toggle" id="btnLessonToggle" type="button" aria-expanded="true" aria-controls="lessonBody"><span id="lessonToggleText">閉じる</span><span class="chev" aria-hidden="true">▾</span></button>
+    </div>
+    <div id="lessonBody">
+    <p class="hint">地声と裏声の境目（換声点）を、裏返らず・張り上げずになめらかにつなぐ発声がミックスボイスです。定義は流派で少し違いますが、ここでは「換声点付近を地声っぽい響きのまま軽く出せる声」として練習します。</p>
+    <p class="lesson-lead">大事なのは<b>高さより軽さ</b>。地声を力で押し上げると喉が締まって限界が来ます。逆に、裏声側から少しずつ芯を足していくと、換声点がなめらかになります。上のメーターでマイク計測を始めてから、各ステップのガイド音に合わせて声を出してみてください。ガイド音と合うと「合ってる！」と表示されます。</p>
+
+    <ol class="steps">
+      <li>
+        <div class="step-head"><span class="step-num"></span><div class="step-body">
+          <h3>準備：喉を締めない土台</h3>
+          <ul>
+            <li><b>姿勢</b>：背筋を伸ばし、あごを少し引く。肩の力を抜く。</li>
+            <li><b>呼吸</b>：お腹がふくらむように吸って、息を細く長く吐く。声は「息の上に乗せる」イメージ。</li>
+            <li><b>音量は小さめ</b>：ミックスは大声の練習ではありません。会話くらいの音量で十分です。家で声を出しにくい時は、ハミングやストロー発声（細いストローをくわえて「うー」と鳴らす）だけでも効果があります。</li>
+          </ul>
+          <span class="goal">ゴール：喉に力みなく、小さい声を長くまっすぐ出せる</span>
+        </div></div>
+      </li>
+
+      <li>
+        <div class="step-head"><span class="step-num"></span><div class="step-body">
+          <h3>自分の換声点を見つける</h3>
+          <p>サイレンのように「うー」と低い音から高い音へゆっくり滑らせます。声が<b>裏返る・かすれる・急に細くなる場所</b>が換声点です。メーターでその音名を確認して、下の「ゾーンの目安設定」のミックス開始をその音に合わせると、バー表示が自分の声仕様になります。</p>
+          <div class="exercise" data-ex="siren">
+            <div class="ex-top"><span class="ex-name">練習：サイレン（グライド）</span><button class="btn-guide" type="button">ガイド音を再生</button></div>
+            <p class="ex-desc">mid1G から hiC まで上がって戻るガイド音です。「うー」でなめらかについて行き、裏返る場所の音名をメーターで見てください。往復を3回。</p>
+            <div class="ex-target"><span class="t-note">--</span><span class="ex-feedback">再生すると目標の音が表示されます</span></div>
+          </div>
+          <span class="goal">ゴール：自分が何の音で裏返るか分かる</span>
+        </div></div>
+      </li>
+
+      <li>
+        <div class="step-head"><span class="step-num"></span><div class="step-body">
+          <h3>裏声を育てる（上から攻める）</h3>
+          <p>ミックスは裏声が土台です。フクロウみたいに「ホー」と柔らかく、<b>息漏れ多めでもOK</b>なので高い音を弱く出します。慣れてきたら息漏れを減らして、少しずつ芯のある音にしていきます。ここで「裏声＝弱い」という感覚を外すのがポイントです。</p>
+          <div class="exercise" data-ex="ura">
+            <div class="ex-top"><span class="ex-name">練習：裏声ロングトーン</span><button class="btn-guide" type="button">ガイド音を再生</button></div>
+            <p class="ex-desc">hiC から hiE まで、「ホー」で1音ずつ長く。音量は小さく、まっすぐ一定に。震えたり途切れたりしたら、その音を繰り返します。</p>
+            <div class="ex-target"><span class="t-note">--</span><span class="ex-feedback">再生すると目標の音が表示されます</span></div>
+          </div>
+          <span class="goal">ゴール：hiC〜hiE を裏声で弱く安定して出せる</span>
+        </div></div>
+      </li>
+
+      <li>
+        <div class="step-head"><span class="step-num"></span><div class="step-body">
+          <h3>地声を軽くする（下から攻める）</h3>
+          <p>「んー」とハミングして、<b>鼻の奥〜眉間に響く感覚</b>を探します。口を開けた地声より軽く、換声点の少し手前まで楽に上がれるはずです。響きが胸から顔へ移っていく感覚が、ミックスへの入り口です。</p>
+          <div class="exercise" data-ex="hum">
+            <div class="ex-top"><span class="ex-name">練習：ハミング5音スケール</span><button class="btn-guide" type="button">ガイド音を再生</button></div>
+            <p class="ex-desc">mid2C から mid2G まで上がって戻ります。「んー」のまま、音が上がっても音量と力みを増やさないこと。楽にできたら開始音を半音ずつ上げていきます（基準音ピアノで確認）。</p>
+            <div class="ex-target"><span class="t-note">--</span><span class="ex-feedback">再生すると目標の音が表示されます</span></div>
+          </div>
+          <span class="goal">ゴール：ハミングで換声点の手前まで力まず上がれる</span>
+        </div></div>
+      </li>
+
+      <li>
+        <div class="step-head"><span class="step-num"></span><div class="step-body">
+          <h3>換声点をまたいでつなぐ</h3>
+          <p>ステップ2のサイレンを、今度は<b>裏返らずに</b>往復するのが目標です。コツは3つ：①換声点に近づいたら音量を少し落とす、②母音は「う」「お」など口がすぼまる音から始める、③高い方では裏声の軽さのまま芯を足す。推移グラフで線がガクッと落ちなければ成功です。</p>
+          <div class="exercise" data-ex="siren2">
+            <div class="ex-top"><span class="ex-name">練習：つなぐサイレン</span><button class="btn-guide" type="button">ガイド音を再生</button></div>
+            <p class="ex-desc">mid1A から hiD までゆっくり往復。「うー」で、換声点で音量を変えず、声色の変化をできるだけ小さく。慣れたら「おー」→「あー」の順に母音を開いていきます。</p>
+            <div class="ex-target"><span class="t-note">--</span><span class="ex-feedback">再生すると目標の音が表示されます</span></div>
+          </div>
+          <span class="goal">ゴール：換声点をまたいでも音量と声色が大きく変わらない</span>
+        </div></div>
+      </li>
+
+      <li>
+        <div class="step-head"><span class="step-num"></span><div class="step-body">
+          <h3>言葉の音で固める（ネイ／ギー）</h3>
+          <p>「ネイ（nay）」「ギー（gee）」のような<b>鼻に響く子音＋母音</b>は、声帯が閉じやすくミックスの感覚をつかみやすい定番エクササイズです。少し鼻にかかった、明るい声でOK。できたら「ね」「あ」など普通の言葉に少しずつ戻します。</p>
+          <div class="exercise" data-ex="nay">
+            <div class="ex-top"><span class="ex-name">練習：ネイ5音スケール</span><button class="btn-guide" type="button">ガイド音を再生</button></div>
+            <p class="ex-desc">mid2D から mid2A まで「ネイ、ネイ、ネイ…」と1音ずつ。換声点を超えても地声っぽい芯が残っていればミックスが働いています。</p>
+            <div class="ex-target"><span class="t-note">--</span><span class="ex-feedback">再生すると目標の音が表示されます</span></div>
+          </div>
+          <span class="goal">ゴール：換声点より上でも芯のある声で言葉を出せる</span>
+        </div></div>
+      </li>
+
+      <li>
+        <div class="step-head"><span class="step-num"></span><div class="step-body">
+          <h3>曲に応用する</h3>
+          <ul>
+            <li>好きな曲のサビで一番高い音をメーターで確認し、ミックスゾーンのどこにあるか把握する。</li>
+            <li>そのフレーズをまず「うー」やハミングで歌い、次に母音だけ、最後に歌詞で歌う。</li>
+            <li>高音の直前で息を吸い直し、音量を上げるのではなく<b>軽く置く</b>イメージで入る。</li>
+            <li>原曲キーで苦しければ、キー下げで「つながる感覚」を先に覚える方が近道です。</li>
+          </ul>
+          <span class="goal">ゴール：サビの高音を張り上げずに歌える</span>
+        </div></div>
+      </li>
+    </ol>
+
+    <h3 style="margin:20px 0 4px;font-size:16px">1日10分メニュー</h3>
+    <p class="hint" style="margin-bottom:0">短く毎日が効きます。声が出せない日はハミングとストロー発声だけでもOK。</p>
+    <div class="routine">
+      <div class="r"><span class="rm">2分</span><div class="rt">ハミング／ストロー発声</div><div class="rd">軽く鳴らして喉を起こす。サイレンも少し混ぜる。</div></div>
+      <div class="r"><span class="rm">3分</span><div class="rt">裏声ロングトーン</div><div class="rd">hiC付近を弱く安定させる。息漏れを少しずつ減らす。</div></div>
+      <div class="r"><span class="rm">3分</span><div class="rt">つなぐサイレン＋ネイ</div><div class="rd">換声点をまたぐ練習。母音は「う」→「お」→「あ」。</div></div>
+      <div class="r"><span class="rm">2分</span><div class="rt">曲のワンフレーズ</div><div class="rd">ハミング→母音→歌詞の順で、サビの高音だけ切り取って。</div></div>
+    </div>
+
+    <div class="warn-box">
+      <h3>よくある失敗と注意</h3>
+      <ul>
+        <li><b>地声の張り上げ</b>：音量と力で押し切ると喉が締まり、音程も下がります。苦しくなったら一段下げる。</li>
+        <li><b>裏声だけで終わる</b>：息漏れ裏声のままだと芯が出ません。ネイ／ギーで少しずつ閉じていく。</li>
+        <li><b>痛み・かすれ</b>：喉が痛い、声がかすれる日は中止。水分を取って休ませる。無理な高音の連発は声帯を傷めます。</li>
+        <li>変声期や体調で換声点は動きます。メーターのゾーン設定はその日の声に合わせて調整してください。</li>
+      </ul>
+    </div>
+    </div>
+  </section>
+
+
+  <!-- 練習記録 -->
+  <section class="panel" id="recordPanel">
+    <h2>練習記録</h2>
+    <p class="hint">マイク計測中の発声時間・ミッション・ガイド練習を、このブラウザに自動で記録します。次に開いたときもレベルと記録が残ります。</p>
+    <div class="rec-stats">
+      <div class="stat"><div class="k">今日</div><div class="v" id="recToday">0秒</div></div>
+      <div class="stat"><div class="k">直近7日</div><div class="v" id="recWeek">0秒</div></div>
+      <div class="stat"><div class="k">累計</div><div class="v" id="recTotal">0秒</div></div>
+      <div class="stat"><div class="k">連続日数</div><div class="v" id="recStreak">0<small>日</small></div></div>
+      <div class="stat"><div class="k">計測回数</div><div class="v" id="recSessions">0<small>回</small></div></div>
+      <div class="stat"><div class="k">これまでの音域</div><div class="v" id="recRange" style="font-size:16px">--</div></div>
+    </div>
+
+    <h3 class="sub-h">直近7日の練習時間</h3>
+    <div class="week-chart" id="weekChart" aria-label="直近7日の練習時間グラフ"></div>
+
+    <h3 class="sub-h">直近5週間のカレンダー</h3>
+    <div class="heat" id="heatMap" aria-label="直近35日の練習カレンダー"></div>
+    <div class="heat-legend"><span>少</span><i></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><span>多（10分以上）</span></div>
+
+    <div class="rec-btns">
+      <button class="btn-ghost" id="btnExport" type="button">記録を書き出す（JSON）</button>
+      <button class="btn-ghost" id="btnImport" type="button">記録を読み込む</button>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+      <button class="btn-danger" id="btnWipe" type="button">記録をすべて消す</button>
+    </div>
+    <p class="storage-note" id="storageNote">保存先：このブラウザ内（localStorage）。ブラウザのデータを消すと記録も消えるので、大事な記録は書き出して保管してください。別の端末・ブラウザへ移すときも書き出し／読み込みが使えます。</p>
+  </section>
+
+  <!-- 設定 -->
+  <section class="panel">
+    <h2>ゾーンの目安設定</h2>
+    <p class="hint">地声→ミックス、ミックス→裏声に切り替わる目安の音（換声点あたり）を自分の声に合わせて調整できます。実際の発声は高さだけでは決まらないので、あくまで目安です。</p>
+    <div class="presets">
+      <button id="presetMale" aria-pressed="true">男性の目安</button>
+      <button id="presetFemale" aria-pressed="false">女性の目安</button>
+      <button id="presetCustom" aria-pressed="false">カスタム</button>
+    </div>
+    <div class="slider-row">
+      <label for="mixStart">ミックス開始</label>
+      <input type="range" id="mixStart" min="55" max="76" step="1" value="64">
+      <output id="mixStartOut"></output>
+    </div>
+    <div class="slider-row">
+      <label for="uraStart">裏声開始</label>
+      <input type="range" id="uraStart" min="60" max="82" step="1" value="72">
+      <output id="uraStartOut"></output>
+    </div>
+    <div class="slider-row">
+      <label for="sens">マイク感度</label>
+      <input type="range" id="sens" min="1" max="10" step="1" value="6">
+      <output id="sensOut"></output>
+    </div>
+  </section>
+
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+
+  /* ---------- 音名まわり ---------- */
+  var NOTE_NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+  var RANGE_MIN = 48;   // mid1C (C3)
+  var RANGE_MAX = 84;   // hihiC (C6)
+  function prefixForOctave(oct){
+    if(oct<=1) return "lowlow";
+    if(oct===2) return "low";
+    if(oct===3) return "mid1";
+    if(oct===4) return "mid2";
+    if(oct===5) return "hi";
+    return "hihi";
+  }
+  function midiToFreq(m){ return 440*Math.pow(2,(m-69)/12); }
+  function freqToMidi(f){ return 69+12*Math.log2(f/440); }
+  function jpName(midi){ // 例: mid2F
+    var oct = Math.floor(midi/12)-1;
+    return prefixForOctave(oct)+NOTE_NAMES[((midi%12)+12)%12];
+  }
+  function sciName(midi){ // 例: F4
+    var oct = Math.floor(midi/12)-1;
+    return NOTE_NAMES[((midi%12)+12)%12]+oct;
+  }
+
+  /* ---------- 状態 ---------- */
+  var mixStart = 64, uraStart = 72;      // mid2E / hiC
+  var sens = 6;
+  var running = false, demo = false;
+  var audioCtx = null, analyser = null, micStream = null, rafId = null;
+  var smoothMidi = null, lastHeardAt = 0, recent = [];
+  var minMidi = null, maxMidi = null;
+  var history = []; // {t, m|null}
+  var demoStart = 0;
+  var lessonTarget = null, lessonFeedbackEl = null;
+
+  /* ---------- 練習記録・レベル・ミッション（ブラウザ保存） ---------- */
+  var STORE_KEY = "pitch-meter-record-v1";
+  var storageOK = true;
+  function defaultStore(){
+    return {
+      v:1, xp:0, totalVoicedSec:0, totalMixSec:0, totalSessions:0,
+      missionClears:0, exerciseClears:0, bestMin:null, bestMax:null,
+      achievements:[], dailyClaimed:{}, days:{},
+      settings:{mixStart:64, uraStart:72, sens:6, preset:"male", lessonOpen:true, difficulty:"normal"}
+    };
+  }
+
+  function sanitizeStore(data){
+    var base = defaultStore();
+    if(!data || typeof data !== "object") return base;
+    function num(v){ var n = Number(v); return (isFinite(n) && n > 0) ? n : 0; }
+    function midiOrNull(v){
+      var n = Math.round(Number(v));
+      return (isFinite(n) && n >= 0 && n <= 127) ? n : null;
+    }
+    base.xp = num(data.xp);
+    base.totalVoicedSec = num(data.totalVoicedSec);
+    base.totalMixSec = num(data.totalMixSec);
+    base.totalSessions = Math.floor(num(data.totalSessions));
+    base.missionClears = Math.floor(num(data.missionClears));
+    base.exerciseClears = Math.floor(num(data.exerciseClears));
+    base.bestMin = midiOrNull(data.bestMin);
+    base.bestMax = midiOrNull(data.bestMax);
+    if(base.bestMin !== null && base.bestMax !== null && base.bestMin > base.bestMax){
+      var tmp = base.bestMin; base.bestMin = base.bestMax; base.bestMax = tmp;
+    }
+    base.achievements = Array.isArray(data.achievements)
+      ? data.achievements.filter(function(x){ return typeof x === "string"; }) : [];
+    base.dailyClaimed = {};
+    if(data.dailyClaimed && typeof data.dailyClaimed === "object"){
+      Object.keys(data.dailyClaimed).forEach(function(key){
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+        var arr = data.dailyClaimed[key];
+        if(Array.isArray(arr)){
+          base.dailyClaimed[key] = arr.filter(function(x){ return typeof x === "string"; });
+        }
+      });
+    }
+    base.days = {};
+    if(data.days && typeof data.days === "object"){
+      Object.keys(data.days).forEach(function(key){
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+        var d = data.days[key];
+        if(!d || typeof d !== "object") return;
+        base.days[key] = {
+          voicedSec:num(d.voicedSec), mixSec:num(d.mixSec), uraSec:num(d.uraSec),
+          jigoeSec:num(d.jigoeSec), missionClears:Math.floor(num(d.missionClears)),
+          exerciseClears:Math.floor(num(d.exerciseClears)), xpEarned:num(d.xpEarned),
+          sessions:Math.floor(num(d.sessions)), bonusGiven:d.bonusGiven === true
+        };
+      });
+    }
+    var st = (data.settings && typeof data.settings === "object") ? data.settings : {};
+    function clampInt(v, lo, hi, def){
+      var n = Math.round(Number(v));
+      return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def;
+    }
+    base.settings = {
+      mixStart: clampInt(st.mixStart, 55, 76, 64),
+      uraStart: clampInt(st.uraStart, 60, 82, 72),
+      sens: clampInt(st.sens, 1, 10, 6),
+      preset: ["male","female","custom"].indexOf(st.preset) !== -1 ? st.preset : "male",
+      lessonOpen: st.lessonOpen !== false,
+      difficulty: ["easy","normal","hard"].indexOf(st.difficulty) !== -1 ? st.difficulty : "normal"
+    };
+    if(base.settings.uraStart < base.settings.mixStart + 2){
+      base.settings.uraStart = Math.min(82, base.settings.mixStart + 2);
+    }
+    return base;
+  }
+  function loadStore(){
+    try{
+      var raw = window.localStorage.getItem(STORE_KEY);
+      if(!raw) return defaultStore();
+      return sanitizeStore(JSON.parse(raw));
+    }catch(e){
+      storageOK = false;
+      return defaultStore();
+    }
+  }
+  var store = loadStore();
+  mixStart = store.settings.mixStart;
+  uraStart = store.settings.uraStart;
+  sens = store.settings.sens;
+
+  var saveTimer = null;
+  function saveStore(immediate){
+    function write(){
+      saveTimer = null;
+      try{ window.localStorage.setItem(STORE_KEY, JSON.stringify(store)); }
+      catch(e){ storageOK = false; updateStorageNote(); }
+    }
+    if(immediate){ if(saveTimer) clearTimeout(saveTimer); write(); return; }
+    if(!saveTimer) saveTimer = setTimeout(write, 1500);
+  }
+  function pruneStore(){
+    var dayKeys = Object.keys(store.days).sort();
+    while(dayKeys.length > 365){ delete store.days[dayKeys.shift()]; }
+    var claimKeys = Object.keys(store.dailyClaimed).sort();
+    while(claimKeys.length > 90){ delete store.dailyClaimed[claimKeys.shift()]; }
+  }
+  function dateKey(d){
+    d = d || new Date();
+    var m = String(d.getMonth()+1), day = String(d.getDate());
+    return d.getFullYear()+"-"+(m.length<2?"0":"")+m+"-"+(day.length<2?"0":"")+day;
+  }
+  function dayRecord(key){
+    key = key || dateKey();
+    if(!store.days[key]){
+      store.days[key] = {voicedSec:0, mixSec:0, uraSec:0, jigoeSec:0, missionClears:0,
+                         exerciseClears:0, xpEarned:0, sessions:0, bonusGiven:false};
+    }
+    return store.days[key];
+  }
+  function fmtDur(sec){
+    sec = Math.round(sec || 0);
+    if(sec < 60) return sec+"秒";
+    if(sec < 3600){
+      var min = sec/60;
+      return (min < 10 ? Math.round(min*10)/10 : Math.round(min))+"分";
+    }
+    return Math.floor(sec/3600)+"時間"+Math.round((sec%3600)/60)+"分";
+  }
+  function streakDays(){
+    var streak = 0;
+    var d = new Date();
+    function qualified(key){ return store.days[key] && store.days[key].voicedSec >= 10; }
+    if(!qualified(dateKey(d))) d.setDate(d.getDate()-1);
+    while(qualified(dateKey(d))){ streak++; d.setDate(d.getDate()-1); }
+    return streak;
+  }
+
+  /* レベル */
+  var LEVEL_TITLES = ["声出し見習い","ハミング入門","換声点ハンター","裏声育成中","つなぎ職人",
+                      "ミックス使い","高音チャレンジャー","響きマスター","サビ制覇者","ボイスマエストロ"];
+  function xpThreshold(level){ return 50*level*(level-1); } // Lv2=100, Lv3=300, Lv4=600...
+  function levelOf(xp){
+    var lv = 1;
+    while(xp >= xpThreshold(lv+1)) lv++;
+    return lv;
+  }
+  var toastTimer = null;
+  function toast(msg, isLevelUp){
+    var el = $("toast");
+    el.textContent = msg;
+    el.className = "toast show"+(isLevelUp ? " levelup" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.className = "toast"; }, isLevelUp ? 3600 : 2600);
+  }
+  function addXP(amount, reason){
+    if(!amount) return;
+    var before = levelOf(store.xp);
+    store.xp += amount;
+    dayRecord().xpEarned += amount;
+    var after = levelOf(store.xp);
+    if(after > before){
+      toast("レベルアップ！ Lv."+after+"「"+LEVEL_TITLES[Math.min(after-1, LEVEL_TITLES.length-1)]+"」", true);
+    } else if(reason){
+      toast(reason+" +"+Math.round(amount)+" XP");
+    }
+    updateLevelUI();
+    saveStore();
+  }
+  function updateLevelUI(){
+    var lv = levelOf(store.xp);
+    var cur = xpThreshold(lv), next = xpThreshold(lv+1);
+    var pct = Math.max(0, Math.min(100, (store.xp-cur)/(next-cur)*100));
+    $("lvNum").textContent = lv;
+    $("lvTitle").textContent = LEVEL_TITLES[Math.min(lv-1, LEVEL_TITLES.length-1)] + (lv > LEVEL_TITLES.length ? " Lv."+lv : "");
+    $("xpFill").style.width = pct+"%";
+    $("xpBar").setAttribute("aria-valuenow", Math.round(pct));
+    $("xpTotal").textContent = Math.floor(store.xp)+" XP";
+    $("xpNext").textContent = "次のレベルまであと "+Math.ceil(next-store.xp)+" XP";
+    $("chipStreak").textContent = streakDays()+"日";
+    $("chipToday").textContent = fmtDur(dayRecord().voicedSec);
+    $("chipMissions").textContent = store.missionClears+"回";
+    $("chipExercises").textContent = store.exerciseClears+"回";
+  }
+
+  /* 今日のミッション */
+  var DAILY_POOL = [
+    {id:"voice180", name:"今日3分、声を出す", target:180, reward:40, get:function(d){return d.voicedSec;}, fmt:fmtDur},
+    {id:"mission3", name:"狙った音ミッションを3回クリア", target:3, reward:50, get:function(d){return d.missionClears;}, fmt:function(v){return Math.floor(v)+"回";}},
+    {id:"ex2", name:"ガイド練習を2回やり切る", target:2, reward:40, get:function(d){return d.exerciseClears;}, fmt:function(v){return Math.floor(v)+"回";}},
+    {id:"mix30", name:"ミックスゾーンで合計30秒出す", target:30, reward:40, get:function(d){return d.mixSec;}, fmt:fmtDur},
+    {id:"ura20", name:"裏声ゾーンで合計20秒出す", target:20, reward:40, get:function(d){return d.uraSec;}, fmt:fmtDur},
+    {id:"jigoe30", name:"地声ゾーンで合計30秒出す", target:30, reward:30, get:function(d){return d.jigoeSec;}, fmt:fmtDur},
+    {id:"voice600", name:"今日10分、声を出す", target:600, reward:80, get:function(d){return d.voicedSec;}, fmt:fmtDur}
+  ];
+  function todaysMissions(){
+    var key = dateKey(), seed = 0;
+    for(var i=0;i<key.length;i++) seed = (seed*31 + key.charCodeAt(i)) >>> 0;
+    function rnd(){ seed = (seed*1103515245 + 12345) >>> 0; return seed/4294967296; }
+    var pool = DAILY_POOL.slice();
+    for(var j=pool.length-1;j>0;j--){
+      var k = Math.floor(rnd()*(j+1)), tmp = pool[j]; pool[j] = pool[k]; pool[k] = tmp;
+    }
+    var picked = [], usedVoice = false;
+    for(var n=0;n<pool.length && picked.length<3;n++){
+      var isVoice = pool[n].id.indexOf("voice") === 0;
+      if(isVoice && usedVoice) continue;
+      if(isVoice) usedVoice = true;
+      picked.push(pool[n]);
+    }
+    return picked;
+  }
+  function checkDailyMissions(){
+    var key = dateKey(), today = dayRecord(key);
+    if(!store.dailyClaimed[key]) store.dailyClaimed[key] = [];
+    var claimed = store.dailyClaimed[key], changed = false;
+    todaysMissions().forEach(function(m){
+      if(m.get(today) >= m.target && claimed.indexOf(m.id) === -1){
+        claimed.push(m.id);
+        changed = true;
+        addXP(m.reward, "今日のミッション達成「"+m.name+"」");
+      }
+    });
+    if(changed){ pruneStore(); saveStore(true); }
+  }
+  function renderDailyMissions(){
+    var key = dateKey(), today = dayRecord(key);
+    var claimed = store.dailyClaimed[key] || [];
+    $("dailyGrid").innerHTML = todaysMissions().map(function(m){
+      var val = m.get(today);
+      var done = claimed.indexOf(m.id) !== -1 || val >= m.target;
+      var pct = Math.max(0, Math.min(100, val/m.target*100));
+      return '<div class="daily'+(done?" done":"")+'">'+
+        '<div class="d-top"><span class="d-name">'+(done?"✓ ":"")+m.name+'</span>'+
+        '<span class="d-reward">+'+m.reward+' XP</span></div>'+
+        '<div class="d-bar"><i style="width:'+pct+'%"></i></div>'+
+        '<div class="d-prog">'+m.fmt(Math.min(val,m.target))+" / "+m.fmt(m.target)+(done?"　達成済み":"")+"</div></div>";
+    }).join("");
+  }
+
+  /* 実績 */
+  var ACHIEVEMENTS = [
+    {id:"first", name:"初めての声", reward:10, test:function(){return store.totalVoicedSec>=5;}},
+    {id:"total10", name:"累計10分練習", reward:50, test:function(){return store.totalVoicedSec>=600;}},
+    {id:"total60", name:"累計60分練習", reward:150, test:function(){return store.totalVoicedSec>=3600;}},
+    {id:"mission10", name:"狙った音10回クリア", reward:60, test:function(){return store.missionClears>=10;}},
+    {id:"mission50", name:"狙った音50回クリア", reward:200, test:function(){return store.missionClears>=50;}},
+    {id:"ex10", name:"ガイド練習10回", reward:60, test:function(){return store.exerciseClears>=10;}},
+    {id:"mix5", name:"ミックス累計5分", reward:80, test:function(){return store.totalMixSec>=300;}},
+    {id:"streak3", name:"3日連続練習", reward:60, test:function(){return streakDays()>=3;}},
+    {id:"streak7", name:"7日連続練習", reward:150, test:function(){return streakDays()>=7;}},
+    {id:"octave", name:"音域1オクターブ", reward:80, test:function(){return store.bestMin!==null && store.bestMax!==null && store.bestMax-store.bestMin>=12;}},
+    {id:"hic", name:"hiCに到達", reward:80, test:function(){return store.bestMax!==null && store.bestMax>=72;}},
+    {id:"level5", name:"Lv.5到達", reward:100, test:function(){return levelOf(store.xp)>=5;}}
+  ];
+  function checkAchievements(){
+    var changed = false;
+    ACHIEVEMENTS.forEach(function(a){
+      if(store.achievements.indexOf(a.id) === -1 && a.test()){
+        store.achievements.push(a.id);
+        changed = true;
+        addXP(a.reward, "実績解除「"+a.name+"」");
+      }
+    });
+    if(changed) saveStore(true);
+  }
+  function renderAchievements(){
+    $("achCount").textContent = store.achievements.length;
+    $("achTotal").textContent = ACHIEVEMENTS.length;
+    $("achGrid").innerHTML = ACHIEVEMENTS.map(function(a){
+      var got = store.achievements.indexOf(a.id) !== -1;
+      return '<div class="ach-item'+(got?" got":"")+'"><span class="mark">'+(got?"✓":"·")+"</span><span>"+a.name+"</span></div>";
+    }).join("");
+  }
+
+  /* 狙った音ミッション */
+  var DIFFS = {
+    easy:  {tol:1.0, hold:1.0, reward:20, label:"やさしい"},
+    normal:{tol:0.5, hold:2.0, reward:30, label:"ふつう"},
+    hard:  {tol:0.3, hold:3.0, reward:50, label:"むずかしい"}
+  };
+  var missionTarget = null, missionHold = 0, missionCleared = false;
+  var missionGuideUntil = 0, lastMissionAt = 0, missionStatusCache = "";
+  function diffConf(){ return DIFFS[store.settings.difficulty] || DIFFS.normal; }
+  function setMissionStatus(msg, cls){
+    if(msg === missionStatusCache) return;
+    missionStatusCache = msg;
+    var el = $("missionStatus");
+    el.textContent = msg;
+    el.className = "mission-status"+(cls ? " "+cls : "");
+  }
+  function newMission(){
+    var lo = Math.max(RANGE_MIN, mixStart-7), hi = Math.min(RANGE_MAX, uraStart+3);
+    var pool = [];
+    for(var m=lo;m<=hi;m++){
+      pool.push(m);
+      if(m>=mixStart && m<uraStart) pool.push(m, m); // ミックスゾーンを出やすく
+    }
+    var next = missionTarget;
+    for(var tries=0; tries<12 && next===missionTarget; tries++){
+      next = pool[Math.floor(Math.random()*pool.length)];
+    }
+    missionTarget = next;
+    missionHold = 0;
+    missionCleared = false;
+    missionStatusCache = "";
+    $("missionNote").textContent = jpName(missionTarget);
+    $("missionHz").textContent = Math.round(midiToFreq(missionTarget))+"Hz";
+    $("missionZone").textContent = zoneOf(missionTarget).label+"の音";
+    $("missionReward").textContent = "クリアで +"+diffConf().reward+" XP";
+    $("holdLabel").textContent = "±"+Math.round(diffConf().tol*100)+"¢以内で "+diffConf().hold+"秒キープ";
+    $("btnMissionNext").hidden = true;
+    updateHoldBar();
+    setMissionStatus(running ? "ガイド音を聞いて、同じ高さで声を出してみて" : "マイク計測を始めると判定が始まります");
+  }
+  function updateHoldBar(){
+    var pct = Math.max(0, Math.min(100, missionHold/diffConf().hold*100));
+    $("holdFill").style.width = pct+"%";
+    $("holdBar").setAttribute("aria-valuenow", Math.round(pct));
+  }
+  function evaluateMission(now){
+    var dt = lastMissionAt ? Math.min(0.1, (now-lastMissionAt)/1000) : 0;
+    lastMissionAt = now;
+    if(missionTarget === null || missionCleared) return;
+    if(!running){
+      setMissionStatus(demo ? "デモ中はミッション判定されません" : "マイク計測を始めると判定が始まります");
+      return;
+    }
+    if(now < missionGuideUntil){
+      setMissionStatus("ガイド音を聞いて…");
+      return;
+    }
+    var conf = diffConf();
+    if(smoothMidi === null){
+      missionHold = Math.max(0, missionHold - dt*0.5);
+      setMissionStatus("目標は "+jpName(missionTarget)+"。声を出してみて");
+    } else {
+      var diff = smoothMidi - missionTarget;
+      if(Math.abs(diff) <= conf.tol){
+        missionHold += dt;
+        var remain = Math.max(0, conf.hold - missionHold);
+        setMissionStatus(remain > 0 ? "合ってる！ そのままキープ（あと"+remain.toFixed(1)+"秒）" : "合ってる！", "hit");
+      } else if(Math.abs(diff) <= conf.tol + 0.6){
+        missionHold = Math.max(0, missionHold - dt*0.5);
+        setMissionStatus("あと少し、もう少し"+(diff > 0 ? "低く" : "高く"), "near");
+      } else {
+        missionHold = Math.max(0, missionHold - dt);
+        setMissionStatus(diff > 0 ? "高すぎます。もっと低く" : "低すぎます。もっと高く");
+      }
+    }
+    updateHoldBar();
+    if(missionHold >= conf.hold){
+      missionCleared = true;
+      store.missionClears++;
+      dayRecord().missionClears++;
+      setMissionStatus("クリア！ "+jpName(missionTarget)+" をキープできました", "hit");
+      $("btnMissionNext").hidden = false;
+      addXP(conf.reward, "狙った音ミッション「"+jpName(missionTarget)+"」クリア");
+      checkDailyMissions();
+      checkAchievements();
+      updateGameUI();
+      saveStore(true);
+    }
+  }
+
+  /* 練習時間の記録 */
+  var lastTrackAt = 0, lastUiAt = 0, exerciseVoicedSec = 0, exerciseDuration = 0;
+  function trackPractice(now){
+    var dt = lastTrackAt ? Math.min(0.1, (now-lastTrackAt)/1000) : 0;
+    lastTrackAt = now;
+    if(!running || smoothMidi === null || dt <= 0) return;
+    var today = dayRecord();
+    today.voicedSec += dt;
+    store.totalVoicedSec += dt;
+    var zone = zoneOf(smoothMidi).key;
+    if(zone === "mix"){ today.mixSec += dt; store.totalMixSec += dt; }
+    else if(zone === "ura"){ today.uraSec += dt; }
+    else { today.jigoeSec += dt; }
+    if(lessonTarget !== null) exerciseVoicedSec += dt;
+    // 発声XP：1秒0.5XP、ミックスゾーンはボーナス+0.25
+    var lvBefore = levelOf(store.xp);
+    store.xp += dt * (zone === "mix" ? 0.75 : 0.5);
+    today.xpEarned += dt * (zone === "mix" ? 0.75 : 0.5);
+    var lvAfter = levelOf(store.xp);
+    if(lvAfter > lvBefore){
+      toast("レベルアップ！ Lv."+lvAfter+"「"+LEVEL_TITLES[Math.min(lvAfter-1, LEVEL_TITLES.length-1)]+"」", true);
+      updateLevelUI();
+    }
+    if(!today.bonusGiven && today.voicedSec >= 5){
+      today.bonusGiven = true;
+      addXP(20, "今日の初練習ボーナス");
+    }
+    if(now - lastUiAt > 1000){
+      lastUiAt = now;
+      checkDailyMissions();
+      checkAchievements();
+      updateGameUI();
+      saveStore();
+    }
+  }
+
+  /* 記録パネル描画 */
+  function renderRecord(){
+    var today = dayRecord();
+    var weekSec = 0, chartHtml = "";
+    var maxSec = 60;
+    var days = [];
+    for(var i=6;i>=0;i--){
+      var d = new Date(); d.setDate(d.getDate()-i);
+      var key = dateKey(d);
+      var sec = store.days[key] ? store.days[key].voicedSec : 0;
+      days.push({d:d, key:key, sec:sec, isToday:i===0});
+      weekSec += sec;
+      if(sec > maxSec) maxSec = sec;
+    }
+    var weekNames = ["日","月","火","水","木","金","土"];
+    days.forEach(function(day){
+      var h = Math.max(2, day.sec/maxSec*92);
+      chartHtml += '<div class="week-col'+(day.isToday?" today":"")+'">'+
+        '<span class="w-val">'+(day.sec>=5 ? fmtDur(day.sec) : "")+"</span>"+
+        '<div class="w-bar" style="height:'+h+'px" title="'+day.key+" "+fmtDur(day.sec)+'"></div>'+
+        '<span class="w-day">'+(day.d.getMonth()+1)+"/"+day.d.getDate()+"("+weekNames[day.d.getDay()]+")</span></div>";
+    });
+    $("weekChart").innerHTML = chartHtml;
+
+    var heatHtml = "";
+    for(var j=34;j>=0;j--){
+      var hd = new Date(); hd.setDate(hd.getDate()-j);
+      var hkey = dateKey(hd);
+      var hsec = store.days[hkey] ? store.days[hkey].voicedSec : 0;
+      var cls = hsec>=600 ? "h4" : hsec>=180 ? "h3" : hsec>=60 ? "h2" : hsec>=10 ? "h1" : "";
+      heatHtml += '<i class="'+cls+'" title="'+hkey+" "+fmtDur(hsec)+'"></i>';
+    }
+    $("heatMap").innerHTML = heatHtml;
+
+    $("recToday").textContent = fmtDur(today.voicedSec);
+    $("recWeek").textContent = fmtDur(weekSec);
+    $("recTotal").textContent = fmtDur(store.totalVoicedSec);
+    $("recStreak").textContent = streakDays()+"日";
+    $("recSessions").textContent = store.totalSessions+"回";
+    $("recRange").textContent = (store.bestMin!==null && store.bestMax!==null)
+      ? jpName(store.bestMin)+" 〜 "+jpName(store.bestMax) : "--";
+  }
+  function updateStorageNote(){
+    if(!storageOK){
+      $("storageNote").textContent = "この環境ではブラウザ保存が使えないため、記録はこの画面を開いている間だけ保持されます。「記録を書き出す」でJSONとして保存してください。";
+    }
+  }
+  function updateGameUI(){
+    updateLevelUI();
+    renderDailyMissions();
+    renderAchievements();
+    renderRecord();
+  }
+
+
+  /* ---------- 目盛り ---------- */
+  (function buildTicks(){
+    var html = "";
+    [48,55,60,67,72,79,84].forEach(function(m){
+      var pct = (m-RANGE_MIN)/(RANGE_MAX-RANGE_MIN)*100;
+      html += '<span style="left:'+pct+'%">'+jpName(m)+'</span>';
+    });
+    $("ticks").innerHTML = html;
+  })();
+
+  function layoutZones(){
+    function pct(m){ return Math.max(0,Math.min(100,(m-RANGE_MIN)/(RANGE_MAX-RANGE_MIN)*100)); }
+    $("thMix").style.left = pct(mixStart)+"%";
+    $("thUra").style.left = pct(uraStart)+"%";
+    $("lblJigoe").style.left = pct((RANGE_MIN+mixStart)/2)+"%";
+    $("lblMix").style.left   = pct((mixStart+uraStart)/2)+"%";
+    $("lblUra").style.left   = pct((uraStart+RANGE_MAX)/2)+"%";
+    $("mixStartOut").textContent = jpName(mixStart)+" "+Math.round(midiToFreq(mixStart))+"Hz";
+    $("uraStartOut").textContent = jpName(uraStart)+" "+Math.round(midiToFreq(uraStart))+"Hz";
+  }
+
+  /* ---------- ピアノ ---------- */
+  var pianoKeys = {};
+  (function buildPiano(){
+    var wrap = $("piano");
+    [[48,59],[60,71],[72,84]].forEach(function(range){
+      var lo = range[0], hi = range[1];
+      var row = document.createElement("div");
+      row.className = "piano-row";
+      var label = document.createElement("div");
+      label.className = "oct-label";
+      label.textContent = prefixForOctave(Math.floor(lo/12)-1);
+      row.appendChild(label);
+      var piano = document.createElement("div");
+      piano.className = "piano";
+      row.appendChild(piano);
+      wrap.appendChild(row);
+
+      var whites = [];
+      for(var m=lo;m<=hi;m++){
+        if(NOTE_NAMES[m%12].indexOf("#")===-1) whites.push(m);
+      }
+      whites.forEach(function(m){
+        var b = document.createElement("button");
+        b.className = "wkey"; b.type = "button";
+        b.setAttribute("aria-label", jpName(m)+" "+Math.round(midiToFreq(m))+"Hz を鳴らす");
+        b.innerHTML = "<span>"+NOTE_NAMES[m%12]+"</span>";
+        b.addEventListener("click", function(){ playTone(m); });
+        piano.appendChild(b);
+        pianoKeys[m] = b;
+      });
+      var whiteW = 100/whites.length;
+      var wi = 0;
+      for(var m2=lo;m2<=hi;m2++){
+        if(NOTE_NAMES[m2%12].indexOf("#")===-1){ wi++; continue; }
+        var bk = document.createElement("button");
+        bk.className = "bkey"; bk.type = "button";
+        bk.style.left = (wi*whiteW)+"%";
+        bk.style.width = (whiteW*0.62)+"%";
+        bk.setAttribute("aria-label", jpName(m2)+" "+Math.round(midiToFreq(m2))+"Hz を鳴らす");
+        (function(mm){ bk.addEventListener("click", function(){ playTone(mm); }); })(m2);
+        piano.appendChild(bk);
+        pianoKeys[m2] = bk;
+      }
+    });
+  })();
+
+  function ensureCtx(){
+    if(!audioCtx){
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if(!AC) return null;
+      audioCtx = new AC();
+    }
+    if(audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  }
+
+  function playTone(midi){
+    var ctx = ensureCtx();
+    if(!ctx) return;
+    var t = ctx.currentTime;
+    var osc = ctx.createOscillator(), osc2 = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = "triangle"; osc.frequency.value = midiToFreq(midi);
+    osc2.type = "sine";    osc2.frequency.value = midiToFreq(midi)*2;
+    var g2 = ctx.createGain(); g2.gain.value = 0.18;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.28, t+0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, t+1.6);
+    osc.connect(g); osc2.connect(g2); g2.connect(g); g.connect(ctx.destination);
+    osc.start(t); osc2.start(t); osc.stop(t+1.7); osc2.stop(t+1.7);
+    flashKey(midi, 500);
+  }
+  var flashTimers = {};
+  function flashKey(midi, ms){
+    var el = pianoKeys[midi]; if(!el) return;
+    el.classList.add("active");
+    clearTimeout(flashTimers[midi]);
+    flashTimers[midi] = setTimeout(function(){ el.classList.remove("active"); }, ms);
+  }
+  var litKey = null;
+  function lightKey(midi){
+    if(litKey === midi) return;
+    if(litKey !== null && pianoKeys[litKey]) pianoKeys[litKey].classList.remove("active");
+    litKey = midi;
+    if(midi !== null && pianoKeys[midi]) pianoKeys[midi].classList.add("active");
+  }
+
+  /* ---------- ピッチ検出（自己相関） ---------- */
+  var buf = new Float32Array(2048);
+  function detectPitch(){
+    analyser.getFloatTimeDomainData(buf);
+    var rms = 0;
+    for(var i=0;i<buf.length;i++) rms += buf[i]*buf[i];
+    rms = Math.sqrt(rms/buf.length);
+    var threshold = 0.02 * Math.pow(0.72, sens-6); // 感度が高いほど小さい音も拾う
+    if(rms < threshold) return {freq:-1, rms:rms};
+
+    var sr = audioCtx.sampleRate;
+    var minPeriod = Math.floor(sr/1200), maxPeriod = Math.min(buf.length-2, Math.ceil(sr/60));
+    // 正規化自己相関
+    var bestLag = -1, bestCorr = 0;
+    var corrs = new Float32Array(maxPeriod+2);
+    for(var lag=minPeriod; lag<=maxPeriod; lag++){
+      var sum=0, a=0, b=0, n=buf.length-lag;
+      for(var j=0;j<n;j++){ sum+=buf[j]*buf[j+lag]; a+=buf[j]*buf[j]; b+=buf[j+lag]*buf[j+lag]; }
+      var c = (a>0&&b>0) ? sum/Math.sqrt(a*b) : 0;
+      corrs[lag]=c;
+      if(c>bestCorr){ bestCorr=c; bestLag=lag; }
+    }
+    if(bestLag<0 || bestCorr<0.82) return {freq:-1, rms:rms};
+    // オクターブ誤りを避ける：最大値の92%以上ある最初のピークを採用
+    var chosen = bestLag;
+    for(var lag2=minPeriod+1; lag2<bestLag; lag2++){
+      if(corrs[lag2] > bestCorr*0.92 && corrs[lag2]>=corrs[lag2-1] && corrs[lag2]>=corrs[lag2+1]){
+        chosen = lag2; break;
+      }
+    }
+    // 放物線補間で細かく
+    var shift = 0;
+    if(chosen>minPeriod && chosen<maxPeriod){
+      var y0=corrs[chosen-1], y1=corrs[chosen], y2=corrs[chosen+1];
+      var denom = (y0-2*y1+y2);
+      if(denom!==0) shift = 0.5*(y0-y2)/denom;
+    }
+    return {freq: sr/(chosen+shift), rms:rms};
+  }
+
+  /* ---------- デモ用ピッチ（地声→ミックス→裏声を往復） ---------- */
+  function demoMidi(now){
+    var t = ((now-demoStart)/1000) % 14;
+    // 55(mid1G) → 79(hiG) を滑らかに上下、ビブラート付き、途中で息継ぎ
+    var phase = t/14;
+    var tri = phase<0.5 ? phase*2 : 2-phase*2;
+    var ease = tri*tri*(3-2*tri);
+    var m = 55 + ease*24;
+    m += Math.sin(now/1000*Math.PI*2*5.2)*0.09; // ビブラート
+    var breath = (t>6.7&&t<7.3)||t>13.6;        // 息継ぎで無音
+    return breath ? null : m;
+  }
+
+  /* ---------- 表示更新 ---------- */
+  function zoneOf(m){
+    if(m < mixStart) return {key:"jigoe", label:"地声ゾーン"};
+    if(m < uraStart) return {key:"mix",   label:"ミックスゾーン"};
+    return {key:"ura", label:"裏声ゾーン"};
+  }
+
+  function showPitch(midiFloat, rms){
+    var now = performance.now();
+    if(midiFloat !== null){
+      // 中央値フィルタ＋なめらか化
+      recent.push(midiFloat);
+      if(recent.length>5) recent.shift();
+      var sorted = recent.slice().sort(function(a,b){return a-b;});
+      var med = sorted[Math.floor(sorted.length/2)];
+      if(smoothMidi===null || Math.abs(med-smoothMidi)>6) smoothMidi = med;
+      else smoothMidi += (med-smoothMidi)*0.45;
+      lastHeardAt = now;
+    } else if(now-lastHeardAt > 350){
+      smoothMidi = null; recent = [];
+    }
+
+    var meter = $("meter"), pointer = $("pointer"), badge = $("zoneBadge");
+    if(smoothMidi===null){
+      meter.classList.add("idle");
+      $("hzVal").textContent = "---.-";
+      $("noteVal").textContent = "--";
+      $("octVal").textContent = "";
+      $("centsVal").textContent = "";
+      badge.textContent = running||demo ? "声を待っています" : "待機中";
+      badge.className = "zone-badge";
+      pointer.classList.remove("on");
+      lightKey(null);
+      $("stNow").textContent = "--";
+      history.push({t:now, m:null});
+    } else {
+      meter.classList.remove("idle");
+      var freq = midiToFreq(smoothMidi);
+      var nearest = Math.round(smoothMidi);
+      var cents = Math.round((smoothMidi-nearest)*100);
+      $("hzVal").textContent = freq.toFixed(1);
+      $("noteVal").textContent = jpName(nearest);
+      $("octVal").textContent = sciName(nearest);
+      var dir = cents===0 ? "ぴったり" : (cents>0 ? "＋"+cents+"¢ 高め" : cents+"¢ 低め");
+      $("centsVal").innerHTML = "基準音との差 <b>"+dir+"</b>";
+      var z = zoneOf(smoothMidi);
+      badge.textContent = z.label;
+      badge.className = "zone-badge "+z.key;
+      var pct = Math.max(0,Math.min(100,(smoothMidi-RANGE_MIN)/(RANGE_MAX-RANGE_MIN)*100));
+      pointer.style.left = pct+"%";
+      pointer.classList.add("on");
+      lightKey(Math.max(RANGE_MIN,Math.min(RANGE_MAX,nearest)));
+      $("stNow").innerHTML = jpName(nearest)+" <small>"+Math.round(freq)+"Hz</small>";
+      history.push({t:now, m:smoothMidi});
+      // 最低・最高（安定した音だけ記録：直近が揃っているとき）
+      if(recent.length>=4){
+        if(minMidi===null || nearest<minMidi){ minMidi=nearest; updateMinMax(); }
+        if(maxMidi===null || nearest>maxMidi){ maxMidi=nearest; updateMinMax(); }
+        if(running){
+          var rangeChanged = false;
+          if(store.bestMin===null || nearest<store.bestMin){ store.bestMin=nearest; rangeChanged=true; }
+          if(store.bestMax===null || nearest>store.bestMax){ store.bestMax=nearest; rangeChanged=true; }
+          if(rangeChanged){ checkAchievements(); renderRecord(); saveStore(); }
+        }
+      }
+    }
+    // 音量
+    if(typeof rms === "number" && rms>0){
+      var db = Math.max(-60, 20*Math.log10(rms));
+      $("stVol").innerHTML = Math.round(db)+" <small>dB</small>";
+      $("volFill").style.width = Math.max(0,Math.min(100,(db+60)/60*100))+"%";
+    } else if(demo){
+      $("stVol").innerHTML = "-- <small>dB</small>";
+      $("volFill").style.width = smoothMidi===null ? "0%" : "62%";
+    }
+    // 講座ガイド音との一致判定
+    if(lessonTarget !== null && lessonFeedbackEl){
+      if(smoothMidi === null){
+        lessonFeedbackEl.textContent = "ガイド音に合わせて声を出してみて";
+        lessonFeedbackEl.className = "ex-feedback";
+      } else {
+        var diff = smoothMidi - lessonTarget;
+        if(Math.abs(diff) <= 0.5){
+          lessonFeedbackEl.textContent = "合ってる！ その調子";
+          lessonFeedbackEl.className = "ex-feedback hit";
+        } else if(Math.abs(diff) <= 1.2){
+          lessonFeedbackEl.textContent = "あと少し（少し" + (diff > 0 ? "高め" : "低め") + "）";
+          lessonFeedbackEl.className = "ex-feedback near";
+        } else {
+          lessonFeedbackEl.textContent = "目標は " + jpName(Math.round(lessonTarget)) + "（今は" + (diff > 0 ? "高め" : "低め") + "）";
+          lessonFeedbackEl.className = "ex-feedback";
+        }
+      }
+    }
+    trackPractice(now);
+    evaluateMission(now);
+    // 古い履歴を捨てる
+    while(history.length && now-history[0].t > 8200) history.shift();
+    drawTrace(now);
+  }
+
+  function updateMinMax(){
+    function fmt(m){ return m===null ? "--" : jpName(m)+" ("+sciName(m)+"・"+Math.round(midiToFreq(m))+"Hz)"; }
+    $("minVal").textContent = fmt(minMidi);
+    $("maxVal").textContent = fmt(maxMidi);
+    $("stMin").innerHTML = minMidi===null ? "--" : jpName(minMidi)+" <small>"+Math.round(midiToFreq(minMidi))+"Hz</small>";
+    $("stMax").innerHTML = maxMidi===null ? "--" : jpName(maxMidi)+" <small>"+Math.round(midiToFreq(maxMidi))+"Hz</small>";
+  }
+
+  /* ---------- 推移グラフ ---------- */
+  function drawTrace(now){
+    var cv = $("trace"), ctx = cv.getContext("2d");
+    var W = cv.width, H = cv.height;
+    var padL = 92, padR = 18, padT = 16, padB = 16;
+    var iw = W-padL-padR, ih = H-padT-padB;
+    function y(m){ return padT + (RANGE_MAX-m)/(RANGE_MAX-RANGE_MIN)*ih; }
+    ctx.clearRect(0,0,W,H);
+    // ゾーン帯
+    var bands = [
+      {from:RANGE_MIN,to:mixStart,color:"rgba(53,211,244,.10)",label:"地声"},
+      {from:mixStart,to:uraStart,color:"rgba(165,94,234,.14)",label:"ミックス"},
+      {from:uraStart,to:RANGE_MAX,color:"rgba(255,138,92,.12)",label:"裏声"}
+    ];
+    ctx.font = "700 24px sans-serif";
+    bands.forEach(function(b){
+      ctx.fillStyle = b.color;
+      ctx.fillRect(padL, y(b.to), iw, y(b.from)-y(b.to));
+      ctx.fillStyle = "rgba(220,220,240,.75)";
+      ctx.fillText(b.label, 8, (y(b.from)+y(b.to))/2+8);
+    });
+    // C音グリッド
+    ctx.font = "20px sans-serif";
+    for(var m=RANGE_MIN;m<=RANGE_MAX;m+=12){
+      ctx.strokeStyle = "rgba(255,255,255,.13)";
+      ctx.beginPath(); ctx.moveTo(padL,y(m)); ctx.lineTo(W-padR,y(m)); ctx.stroke();
+      ctx.fillStyle = "rgba(167,167,187,.9)";
+      ctx.fillText(jpName(m), padL+8, m===RANGE_MAX ? y(m)+26 : y(m)-7);
+    }
+    // ピッチ線
+    var span = 8000;
+    ctx.lineWidth = 4; ctx.lineJoin = "round"; ctx.lineCap = "round";
+    var grad = ctx.createLinearGradient(0,H,0,0);
+    grad.addColorStop(0,"#2fd4f2"); grad.addColorStop(.5,"#9b5de5"); grad.addColorStop(1,"#ff8a5c");
+    ctx.strokeStyle = grad;
+    ctx.beginPath();
+    var pen = false, lastX=0, lastY=0;
+    history.forEach(function(p){
+      if(p.m===null){ pen=false; return; }
+      var x = padL + (1-(now-p.t)/span)*iw;
+      var yy = y(Math.max(RANGE_MIN,Math.min(RANGE_MAX,p.m)));
+      if(!pen){ ctx.moveTo(x,yy); pen=true; } else ctx.lineTo(x,yy);
+      lastX=x; lastY=yy;
+    });
+    ctx.stroke();
+    if(pen && smoothMidi!==null){
+      ctx.fillStyle = "#fff";
+      ctx.beginPath(); ctx.arc(lastX,lastY,7,0,Math.PI*2); ctx.fill();
+    }
+  }
+
+  /* ---------- メインループ ---------- */
+  function loop(){
+    if(!running && !demo) return;
+    var now = performance.now();
+    if(demo){
+      showPitch(demoMidi(now), null);
+    } else {
+      var r = detectPitch();
+      showPitch(r.freq>0 ? freqToMidi(r.freq) : null, r.rms);
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  /* ---------- マイク開始／停止 ---------- */
+  function setStatus(msg, isError){
+    var s = $("status");
+    s.textContent = msg;
+    s.className = "status"+(isError?" error":"");
+  }
+  function stopAll(){
+    running = false; demo = false;
+    if(rafId) cancelAnimationFrame(rafId);
+    if(micStream){ micStream.getTracks().forEach(function(t){t.stop();}); micStream=null; }
+    $("btnMic").textContent = "🎤 マイクで計測スタート";
+    $("btnMic").classList.remove("recording");
+    $("btnDemo").setAttribute("aria-pressed","false");
+    $("btnDemo").textContent = "デモ再生";
+    smoothMidi = null; recent = [];
+    lastTrackAt = 0; lastMissionAt = 0;
+    saveStore(true);
+    updateGameUI();
+    showPitch(null, 0);
+    $("stVol").innerHTML = "-- <small>dB</small>";
+    $("volFill").style.width = "0%";
+  }
+
+  $("btnMic").addEventListener("click", function(){
+    if(running){ stopAll(); setStatus("計測を止めました。もう一度押すと再開します。"); return; }
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      setStatus("この環境ではマイクが使えません。「デモ再生」で動きを確認するか、マイク許可できるブラウザで開いてください。", true);
+      return;
+    }
+    stopAll();
+    setStatus("マイクの許可を待っています…");
+    navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})
+      .then(function(stream){
+        var ctx = ensureCtx();
+        if(!ctx){ setStatus("この環境では音声処理（Web Audio）が使えません。", true); stream.getTracks().forEach(function(t){t.stop();}); return; }
+        micStream = stream;
+        var src = ctx.createMediaStreamSource(stream);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 2048;
+        src.connect(analyser);
+        running = true;
+        store.totalSessions++;
+        dayRecord().sessions++;
+        saveStore(true);
+        updateGameUI();
+        missionStatusCache = "";
+        $("btnMic").textContent = "■ 計測を止める";
+        $("btnMic").classList.add("recording");
+        setStatus("計測中です。声を出してみてください。地声から裏声までゆっくり上げていくと、ゾーンの切り替わりが見えます。");
+        loop();
+      })
+      .catch(function(err){
+        setStatus("マイクを使えませんでした（"+(err && err.name ? err.name : "エラー")+"）。ブラウザのマイク許可を確認してください。許可できない場合は「デモ再生」で動きを確認できます。", true);
+      });
+  });
+
+  $("btnDemo").addEventListener("click", function(){
+    if(demo){ stopAll(); setStatus("デモを止めました。"); return; }
+    stopAll();
+    demo = true;
+    demoStart = performance.now();
+    $("btnDemo").setAttribute("aria-pressed","true");
+    $("btnDemo").textContent = "■ デモ停止";
+    setStatus("デモ中：地声（mid1G）から裏声（hiG）まで往復する声をシミュレーションしています。実際の計測は「マイクで計測スタート」からどうぞ。");
+    loop();
+  });
+
+  $("btnReset").addEventListener("click", function(){
+    minMidi = null; maxMidi = null; updateMinMax();
+  });
+
+  /* ---------- ミックスボイス講座：ガイド音 ---------- */
+  var EXERCISES = {
+    siren:  {type:"glide", from:55, to:72, dur:7},
+    ura:    {type:"notes", notes:[72,74,76,74,72], each:1.6},
+    hum:    {type:"notes", notes:[60,62,64,65,67,65,64,62,60], each:0.75},
+    siren2: {type:"glide", from:57, to:74, dur:8},
+    nay:    {type:"notes", notes:[62,64,66,67,69,67,66,64,62], each:0.75}
+  };
+  var lessonTimers = [], lessonOscs = [], lessonBtn = null, lessonNoteEl = null;
+
+  function stopLesson(completed){
+    var wasPlaying = lessonBtn !== null;
+    lessonTimers.forEach(clearTimeout);
+    lessonTimers = [];
+    lessonOscs.forEach(function(o){ try{ o.stop(); }catch(e){} });
+    lessonOscs = [];
+    lessonTarget = null;
+    if(lessonBtn){ lessonBtn.textContent = "ガイド音を再生"; lessonBtn.classList.remove("playing"); lessonBtn = null; }
+    if(lessonNoteEl){ lessonNoteEl.textContent = "--"; lessonNoteEl = null; }
+    if(lessonFeedbackEl){
+      lessonFeedbackEl.textContent = "再生すると目標の音が表示されます";
+      lessonFeedbackEl.className = "ex-feedback";
+      lessonFeedbackEl = null;
+    }
+    if(completed && wasPlaying){
+      var need = Math.max(1.5, exerciseDuration*0.2);
+      if(running && exerciseVoicedSec >= need){
+        store.exerciseClears++;
+        dayRecord().exerciseClears++;
+        addXP(15, "ガイド練習クリア");
+        checkDailyMissions();
+        checkAchievements();
+        updateGameUI();
+        saveStore(true);
+      } else {
+        toast(running ? "ガイド終了。もっと声を出しながら合わせると記録されます"
+                      : "ガイド終了。マイク計測中に声を出すと練習として記録されます");
+      }
+    }
+    exerciseVoicedSec = 0;
+    exerciseDuration = 0;
+  }
+
+  function guideTone(ctx, midi, startAt, dur){
+    var osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.value = midiToFreq(midi);
+    g.gain.setValueAtTime(0, startAt);
+    g.gain.linearRampToValueAtTime(0.22, startAt + 0.05);
+    g.gain.setValueAtTime(0.22, startAt + Math.max(0.05, dur - 0.08));
+    g.gain.linearRampToValueAtTime(0, startAt + dur);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(startAt); osc.stop(startAt + dur + 0.05);
+    lessonOscs.push(osc);
+  }
+
+  function setLessonTarget(midiFloat){
+    lessonTarget = midiFloat;
+    if(lessonNoteEl){
+      var n = Math.round(midiFloat);
+      lessonNoteEl.innerHTML = jpName(n) + "<small>" + Math.round(midiToFreq(n)) + "Hz</small>";
+    }
+    if(!running && !demo && lessonFeedbackEl){
+      lessonFeedbackEl.textContent = "マイク計測を始めると、合っているか判定できます";
+      lessonFeedbackEl.className = "ex-feedback";
+    }
+  }
+
+  function playExercise(key, box, btn){
+    var wasThis = (lessonBtn === btn);
+    stopLesson(false);
+    if(wasThis) return;
+    var ctx = ensureCtx();
+    if(!ctx){ setStatus("この環境では音声再生（Web Audio）が使えません。", true); return; }
+    var ex = EXERCISES[key];
+    exerciseVoicedSec = 0;
+    exerciseDuration = ex.type === "notes" ? ex.notes.length * ex.each : ex.dur;
+    lessonBtn = btn;
+    lessonNoteEl = box.querySelector(".t-note");
+    lessonFeedbackEl = box.querySelector(".ex-feedback");
+    btn.textContent = "■ 停止";
+    btn.classList.add("playing");
+    var t0 = ctx.currentTime + 0.15;
+
+    if(ex.type === "notes"){
+      ex.notes.forEach(function(m, i){
+        guideTone(ctx, m, t0 + i * ex.each, ex.each * 0.92);
+        lessonTimers.push(setTimeout(function(){ setLessonTarget(m); }, 150 + i * ex.each * 1000));
+      });
+      lessonTimers.push(setTimeout(function(){ stopLesson(true); }, 150 + ex.notes.length * ex.each * 1000 + 200));
+    } else {
+      var osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = "triangle";
+      var half = ex.dur / 2;
+      osc.frequency.setValueAtTime(midiToFreq(ex.from), t0);
+      osc.frequency.exponentialRampToValueAtTime(midiToFreq(ex.to), t0 + half);
+      osc.frequency.exponentialRampToValueAtTime(midiToFreq(ex.from), t0 + ex.dur);
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(0.22, t0 + 0.1);
+      g.gain.setValueAtTime(0.22, t0 + ex.dur - 0.15);
+      g.gain.linearRampToValueAtTime(0, t0 + ex.dur);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(t0); osc.stop(t0 + ex.dur + 0.05);
+      lessonOscs.push(osc);
+      var startedAt = performance.now() + 150;
+      (function tick(){
+        var el = (performance.now() - startedAt) / 1000;
+        if(el < 0){ lessonTimers.push(setTimeout(tick, 50)); return; }
+        if(el >= ex.dur) return;
+        var frac = el < half ? el / half : 1 - (el - half) / half;
+        setLessonTarget(ex.from + (ex.to - ex.from) * frac);
+        lessonTimers.push(setTimeout(tick, 60));
+      })();
+      lessonTimers.push(setTimeout(function(){ stopLesson(true); }, 150 + ex.dur * 1000 + 200));
+    }
+  }
+
+  document.querySelectorAll(".exercise").forEach(function(box){
+    var btn = box.querySelector(".btn-guide");
+    btn.addEventListener("click", function(){ playExercise(box.getAttribute("data-ex"), box, btn); });
+  });
+
+  /* ---------- 設定 ---------- */
+  function setPreset(name){
+    $("presetMale").setAttribute("aria-pressed", name==="male"?"true":"false");
+    $("presetFemale").setAttribute("aria-pressed", name==="female"?"true":"false");
+    $("presetCustom").setAttribute("aria-pressed", name==="custom"?"true":"false");
+    if(name==="male"){ mixStart=64; uraStart=72; }
+    if(name==="female"){ mixStart=69; uraStart=76; }
+    $("mixStart").value = mixStart;
+    $("uraStart").value = uraStart;
+    store.settings.mixStart = mixStart;
+    store.settings.uraStart = uraStart;
+    store.settings.preset = name;
+    saveStore();
+    layoutZones();
+  }
+  $("presetMale").addEventListener("click", function(){ setPreset("male"); });
+  $("presetFemale").addEventListener("click", function(){ setPreset("female"); });
+  $("presetCustom").addEventListener("click", function(){ setPreset("custom"); });
+
+  $("mixStart").addEventListener("input", function(e){
+    mixStart = parseInt(e.target.value,10);
+    if(uraStart < mixStart+2){ uraStart = mixStart+2; $("uraStart").value = uraStart; }
+    setPresetKeepCustom();
+  });
+  $("uraStart").addEventListener("input", function(e){
+    uraStart = parseInt(e.target.value,10);
+    if(mixStart > uraStart-2){ mixStart = uraStart-2; $("mixStart").value = mixStart; }
+    setPresetKeepCustom();
+  });
+  function setPresetKeepCustom(){
+    $("presetMale").setAttribute("aria-pressed","false");
+    $("presetFemale").setAttribute("aria-pressed","false");
+    $("presetCustom").setAttribute("aria-pressed","true");
+    store.settings.mixStart = mixStart;
+    store.settings.uraStart = uraStart;
+    store.settings.preset = "custom";
+    saveStore();
+    layoutZones();
+  }
+  $("sens").addEventListener("input", function(e){
+    sens = parseInt(e.target.value,10);
+    $("sensOut").textContent = sens+" / 10";
+    store.settings.sens = sens;
+    saveStore();
+  });
+
+
+  /* ---------- 講座の開閉 ---------- */
+  function applyLessonOpen(open){
+    $("lessonBody").hidden = !open;
+    $("btnLessonToggle").setAttribute("aria-expanded", open ? "true" : "false");
+    $("lessonToggleText").textContent = open ? "閉じる" : "開く";
+    store.settings.lessonOpen = open;
+  }
+  $("btnLessonToggle").addEventListener("click", function(){
+    var open = $("lessonBody").hidden;
+    if(!open) stopLesson(false);
+    applyLessonOpen(open);
+    saveStore(true);
+  });
+
+  /* ---------- ミッションのボタン ---------- */
+  document.querySelectorAll("[data-diff]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      store.settings.difficulty = btn.getAttribute("data-diff");
+      document.querySelectorAll("[data-diff]").forEach(function(b){
+        b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+      });
+      saveStore(true);
+      missionHold = 0;
+      if(missionCleared){ newMission(); }
+      else {
+        $("missionReward").textContent = "クリアで +"+diffConf().reward+" XP";
+        $("holdLabel").textContent = "±"+Math.round(diffConf().tol*100)+"¢以内で "+diffConf().hold+"秒キープ";
+        updateHoldBar();
+      }
+    });
+  });
+  $("btnMissionGuide").addEventListener("click", function(){
+    if(missionTarget === null) return;
+    var ctx = ensureCtx();
+    if(!ctx){ setStatus("この環境では音声再生（Web Audio）が使えません。", true); return; }
+    guideTone(ctx, missionTarget, ctx.currentTime + 0.05, 1.4);
+    missionGuideUntil = performance.now() + 1650;
+    missionStatusCache = "";
+    flashKey(missionTarget, 1400);
+  });
+  $("btnMissionNew").addEventListener("click", newMission);
+  $("btnMissionNext").addEventListener("click", newMission);
+
+  /* ---------- 記録の書き出し・読み込み・削除 ---------- */
+  $("btnExport").addEventListener("click", function(){
+    saveStore(true);
+    var blob = new Blob([JSON.stringify(store, null, 2)], {type:"application/json"});
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "pitch-meter-record-"+dateKey()+".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+    toast("記録を書き出しました");
+  });
+  $("btnImport").addEventListener("click", function(){ $("importFile").click(); });
+  $("importFile").addEventListener("change", function(e){
+    var file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if(!file) return;
+    var reader = new FileReader();
+    reader.onload = function(){
+      try{
+        var data = JSON.parse(String(reader.result));
+        if(!data || typeof data !== "object" || typeof data.xp !== "number" || !data.days){
+          toast("読み込めませんでした（記録ファイルではないようです）");
+          return;
+        }
+        store = sanitizeStore(data);
+        pruneStore();
+        saveStore(true);
+        applySettingsToUI();
+        checkDailyMissions();
+        checkAchievements();
+        updateGameUI();
+        newMission();
+        toast("記録を読み込みました");
+      }catch(err){
+        toast("読み込めませんでした（ファイルを確認してください）");
+      }
+    };
+    reader.readAsText(file);
+  });
+  var wipeArmed = false, wipeTimer = null;
+  $("btnWipe").addEventListener("click", function(){
+    var btn = $("btnWipe");
+    if(!wipeArmed){
+      wipeArmed = true;
+      btn.textContent = "本当に消しますか？ もう一度押すと削除";
+      btn.classList.add("armed");
+      wipeTimer = setTimeout(function(){
+        wipeArmed = false;
+        btn.textContent = "記録をすべて消す";
+        btn.classList.remove("armed");
+      }, 4000);
+      return;
+    }
+    clearTimeout(wipeTimer);
+    wipeArmed = false;
+    btn.textContent = "記録をすべて消す";
+    btn.classList.remove("armed");
+    var keepSettings = store.settings;
+    store = defaultStore();
+    store.settings = keepSettings;
+    saveStore(true);
+    updateGameUI();
+    newMission();
+    toast("記録を消しました。また一から積み上げましょう");
+  });
+
+  function applySettingsToUI(){
+    mixStart = store.settings.mixStart;
+    uraStart = store.settings.uraStart;
+    sens = store.settings.sens;
+    $("mixStart").value = mixStart;
+    $("uraStart").value = uraStart;
+    $("sens").value = sens;
+    $("sensOut").textContent = sens+" / 10";
+    $("presetMale").setAttribute("aria-pressed", store.settings.preset==="male" ? "true" : "false");
+    $("presetFemale").setAttribute("aria-pressed", store.settings.preset==="female" ? "true" : "false");
+    $("presetCustom").setAttribute("aria-pressed", store.settings.preset==="custom" ? "true" : "false");
+    document.querySelectorAll("[data-diff]").forEach(function(b){
+      b.setAttribute("aria-pressed", b.getAttribute("data-diff")===store.settings.difficulty ? "true" : "false");
+    });
+    applyLessonOpen(store.settings.lessonOpen !== false);
+    layoutZones();
+  }
+
+  window.addEventListener("pagehide", function(){ saveStore(true); });
+  document.addEventListener("visibilitychange", function(){
+    if(document.visibilityState === "hidden") saveStore(true);
+  });
+
+  /* ---------- 初期化 ---------- */
+  applySettingsToUI();
+  updateMinMax();
+  drawTrace(performance.now());
+  pruneStore();
+  checkDailyMissions();
+  checkAchievements();
+  updateGameUI();
+  updateStorageNote();
+  newMission();
+  saveStore(true);
+})();
+</script>
+</body>
+</html>
